@@ -267,35 +267,42 @@ test.describe('Auth 会话撤销与 Wrangler Cron 真实调度验证 @core', () 
             expect((await getControl()).ilinkSentMessages.length).toBe(2);
 
             // 5. 东八区 08:00–08:15 天气关怀：舒适静默 -> 暴雨提醒 -> 同日幂等 -> 上游500 -> 推送失败不误标
-            const morning8amMs = Date.UTC(2026, 10, 27, 0, 5, 0); // 东八区 2026-11-27 08:05
+            const nowEast8 = new Date(Date.now() + 8 * 3600 * 1000);
+            const y = nowEast8.getUTCFullYear();
+            const m = nowEast8.getUTCMonth();
+            const d = nowEast8.getUTCDate();
+            const morning8amMs = Date.UTC(y, m, d, 0, 5, 0); // 东八区当日 08:05
+            const todayStr = new Date(morning8amMs + 8 * 3600 * 1000).toISOString().slice(0, 10);
+            const nextDayMs = morning8amMs + 24 * 3600 * 1000;
+            const nextDayStr = new Date(nextDayMs + 8 * 3600 * 1000).toISOString().slice(0, 10);
+
             await setControl({ weatherScenario: 'calm', ilinkSendFail: false, clearRequests: true });
             await setClock(morning8amMs);
             await triggerCron();
             expect((await getControl()).ilinkSentMessages.length).toBe(0);
-            expect(Number(queryD1("SELECT notified FROM bot_weather_daily WHERE user_id = 1 AND date = '2026-11-27'")[0]?.notified ?? 0)).toBe(0);
+            expect(Number(queryD1(`SELECT notified FROM bot_weather_daily WHERE user_id = 1 AND date = '${todayStr}'`)[0]?.notified ?? 0)).toBe(0);
 
             await setControl({ weatherScenario: 'rain_storm', ilinkSendFail: false, clearRequests: true });
             await setClock(morning8amMs + 60_000);
             await triggerCron();
             expect((await getControl()).ilinkSentMessages.length).toBe(1);
-            expect(queryD1("SELECT notified FROM bot_weather_daily WHERE user_id = 1 AND date = '2026-11-27'")[0]?.notified).toBe(1);
+            expect(queryD1(`SELECT notified FROM bot_weather_daily WHERE user_id = 1 AND date = '${todayStr}'`)[0]?.notified).toBe(1);
 
             await setClock(morning8amMs + 120_000);
             await triggerCron();
             expect((await getControl()).ilinkSentMessages.length).toBe(1);
 
-            const nextDayMs = morning8amMs + 24 * 3600 * 1000;
             await setControl({ weatherScenario: 'error500', ilinkSendFail: false, clearRequests: true });
             await setClock(nextDayMs);
             await triggerCron();
             expect((await getControl()).ilinkSentMessages.length).toBe(0);
-            expect(queryD1("SELECT notified FROM bot_weather_daily WHERE user_id = 1 AND date = '2026-11-28'").length).toBe(0);
+            expect(queryD1(`SELECT notified FROM bot_weather_daily WHERE user_id = 1 AND date = '${nextDayStr}'`).length).toBe(0);
 
             await setControl({ weatherScenario: 'rain_storm', ilinkSendFail: true, clearRequests: true });
             await setClock(nextDayMs + 60_000);
             await triggerCron();
             expect((await getControl()).ilinkSentMessages.length).toBe(0);
-            expect(Number(queryD1("SELECT notified FROM bot_weather_daily WHERE user_id = 1 AND date = '2026-11-28'")[0]?.notified ?? 0)).toBe(0);
+            expect(Number(queryD1(`SELECT notified FROM bot_weather_daily WHERE user_id = 1 AND date = '${nextDayStr}'`)[0]?.notified ?? 0)).toBe(0);
         } finally {
             if (wranglerProc && wranglerProc.pid) {
                 try {
