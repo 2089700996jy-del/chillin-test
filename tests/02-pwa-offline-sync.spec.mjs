@@ -26,8 +26,7 @@ test.describe('P1 PWA 离线生命线、增量补偿与双端同步冲突 @core'
         ]);
         await expect(pageA.locator('.feed-item-card', { hasText: '在线基线随手记' })).toBeVisible();
 
-        // 模拟真机进入地铁/飞机彻底断网
-        harnessA.setAllowConsoleErrors(true);
+        // 模拟真机进入地铁/飞机彻底断网（断网网络错误由 harness 自动识别放行，无需全局关闭 console 监控）
         await deviceA.setOffline(true);
 
         // 断网下直接冷刷新整页：验证 Service Worker + IndexedDB 零白屏秒开！
@@ -49,7 +48,6 @@ test.describe('P1 PWA 离线生命线、增量补偿与双端同步冲突 @core'
         await expect(pageA.locator('#notes-list-container .note-item', { hasText: '离线创作的长笔记' })).toBeVisible();
 
         // 恢复网络并等待真实批量同步推送请求完成（必须在 setOffline(false) 前挂载监听，避免浏览器原生 online 抢跑）
-        harnessA.setAllowConsoleErrors(false);
         const batchSyncPromise = pageA.waitForResponse((r) => r.url().includes('/api/sync/batch') && r.status() === 200);
         await deviceA.setOffline(false);
         await pageA.evaluate(() => window.dispatchEvent(new Event('online')));

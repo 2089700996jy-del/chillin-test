@@ -9,6 +9,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
+import { pathToFileURL } from 'node:url';
 import { CHILLIN_ROOT, TEST_ROOT, TMP_DIR } from '../src/env/ports.mjs';
 
 const TIER_RANK = { smoke: 1, core: 2, full: 3 };
@@ -99,15 +100,17 @@ function getChangedFiles(diffInfo) {
     return parseNameStatus(raw);
 }
 
-function parseNameStatus(raw) {
+export function parseNameStatus(raw) {
     const entries = [];
     for (const line of raw.split(/\r?\n/)) {
         const trimmed = line.trim();
         if (!trimmed) continue;
         const parts = trimmed.split(/\t+/);
         const status = parts[0] || 'M';
-        if (status.startsWith('R') && parts.length >= 3) {
-            entries.push({ status: 'D', file: parts[1] });
+        if ((status.startsWith('R') || status.startsWith('C')) && parts.length >= 3) {
+            if (status.startsWith('R')) {
+                entries.push({ status: 'D', file: parts[1] });
+            }
             entries.push({ status: 'A', file: parts[2] });
         } else if (parts[1]) {
             entries.push({ status: status[0], file: parts[1] });
@@ -147,6 +150,76 @@ function writeGithubOutputs(report) {
     fs.appendFileSync(outPath, `${lines.join('\n')}\n`, 'utf8');
 }
 
+const IGNORABLE_CHILLIN_PATHS_RE = /^(docs\/|tests\/|\.github\/|\.agents\/|README\.md|CHANGELOG\.md|PROGRESS\.md|package.*\.json)/;
+
+export function evaluateImpact(entries, { impactMap, catalog, diffInfo, newApiRoutes = [], headSha = 'unknown', manualFiles = false }) {
+    const changedFiles = entries.map((e) => e.file);
+    const deletedFiles = entries.filter((e) => e.status === 'D').map((e) => e.file);
+    const addedFiles = entries.filter((e) => e.status === 'A').map((e) => e.file);
+
+    const affectedSuites = new Set();
+    const matchedDomains = new Set();
+    const unmappedFiles = [];
+    const newMigrations = changedFiles.filter((f) => /^migrations\/.*\.sql$/.test(f));
+
+    let recommendedTier = !diffInfo.baselineResolved ? 'full' : 'smoke';
+
+    for (const entry of entries) {
+        const file = entry.file;
+        let matched = false;
+        for (const rule of impactMap.rules) {
+            if (new RegExp(rule.pattern).test(file)) {
+                matched = true;
+                matchedDomains.add(rule.domain);
+                for (const s of rule.suites) affectedSuites.add(s);
+                if (TIER_RANK[rule.recommendedTier] > TIER_RANK[recommendedTier]) {
+                    recommendedTier = rule.recommendedTier;
+                }
+            }
+        }
+        const isIgnorable = IGNORABLE_CHILLIN_PATHS_RE.test(file);
+        if (!matched && !isIgnorable) {
+            unmappedFiles.push(file);
+            const fallbackTier = impactMap.defaultTierOnUnknown || 'core';
+            if (TIER_RANK[fallbackTier] > TIER_RANK[recommendedTier]) {
+                recommendedTier = fallbackTier;
+            }
+        }
+        if (entry.status === 'D' && !isIgnorable && TIER_RANK.core > TIER_RANK[recommendedTier]) {
+            recommendedTier = 'core';
+        }
+    }
+
+    if (newMigrations.length > 0 || newApiRoutes.length > 0) {
+        recommendedTier = 'full';
+    }
+
+    return {
+        analyzedAt: new Date().toISOString(),
+        chillinSha: headSha,
+        baselineResolved: diffInfo.baselineResolved,
+        baselineNote: diffInfo.note || null,
+        range: manualFiles ? 'manual-files' : (diffInfo.base ? `${diffInfo.base}..${diffInfo.head}` : `${diffInfo.mode}:${diffInfo.head}`),
+        changedFilesCount: changedFiles.length,
+        changedFiles,
+        addedFiles,
+        deletedFiles,
+        matchedDomains: Array.from(matchedDomains),
+        recommendedTier,
+        recommendedCommand: recommendedTier === 'smoke'
+            ? 'npm run test:smoke'
+            : (recommendedTier === 'core' ? 'npm run test:l2 && npm run test:core' : 'npm run test:full'),
+        affectedSuites: Array.from(affectedSuites),
+        gaps: {
+            unmappedProductionFiles: unmappedFiles,
+            newMigrations,
+            newOrModifiedApiRoutes: newApiRoutes,
+        },
+        catalogSuitesTotal: catalog.suites.length,
+        aiGuardrail: 'AI 仅可依据本报告生成受影响测试清单与候选新增用例草案，严禁自动修改或放宽既有业务不变量断言。',
+    };
+}
+
 function main() {
     const args = parseArgs(process.argv.slice(2));
     const impactMap = JSON.parse(fs.readFileSync(path.join(TEST_ROOT, 'registry/impact-map.json'), 'utf8'));
@@ -171,47 +244,7 @@ function main() {
     }
 
     const changedFiles = entries.map((e) => e.file);
-    const deletedFiles = entries.filter((e) => e.status === 'D').map((e) => e.file);
-    const addedFiles = entries.filter((e) => e.status === 'A').map((e) => e.file);
-
-    const affectedSuites = new Set();
-    const matchedDomains = new Set();
-    const unmappedFiles = [];
-    const newMigrations = changedFiles.filter((f) => /^migrations\/.*\.sql$/.test(f));
     const newApiRoutes = args.files ? [] : detectApiRouteChanges(diffInfo, changedFiles);
-
-    let recommendedTier = !diffInfo.baselineResolved ? 'full' : 'smoke';
-
-    for (const entry of entries) {
-        const file = entry.file;
-        let matched = false;
-        for (const rule of impactMap.rules) {
-            if (new RegExp(rule.pattern).test(file)) {
-                matched = true;
-                matchedDomains.add(rule.domain);
-                for (const s of rule.suites) affectedSuites.add(s);
-                if (TIER_RANK[rule.recommendedTier] > TIER_RANK[recommendedTier]) {
-                    recommendedTier = rule.recommendedTier;
-                }
-            }
-        }
-        const isIgnorable = /^(docs\/|tests\/|scripts\/|\.github\/|\.agents\/|README\.md|CHANGELOG\.md|PROGRESS\.md|package.*\.json)/.test(file);
-        if (!matched && !isIgnorable) {
-            unmappedFiles.push(file);
-            const fallbackTier = impactMap.defaultTierOnUnknown || 'core';
-            if (TIER_RANK[fallbackTier] > TIER_RANK[recommendedTier]) {
-                recommendedTier = fallbackTier;
-            }
-        }
-        if (entry.status === 'D' && !isIgnorable && TIER_RANK.core > TIER_RANK[recommendedTier]) {
-            recommendedTier = 'core';
-        }
-    }
-
-    if (newMigrations.length > 0 || newApiRoutes.length > 0) {
-        recommendedTier = 'full';
-    }
-
     const headSha = (() => {
         try {
             return runGit(['rev-parse', '--short', 'HEAD']).trim();
@@ -220,30 +253,14 @@ function main() {
         }
     })();
 
-    const report = {
-        analyzedAt: new Date().toISOString(),
-        chillinSha: headSha,
-        baselineResolved: diffInfo.baselineResolved,
-        baselineNote: diffInfo.note || null,
-        range: args.files ? 'manual-files' : (diffInfo.base ? `${diffInfo.base}..${diffInfo.head}` : `${diffInfo.mode}:${diffInfo.head}`),
-        changedFilesCount: changedFiles.length,
-        changedFiles,
-        addedFiles,
-        deletedFiles,
-        matchedDomains: Array.from(matchedDomains),
-        recommendedTier,
-        recommendedCommand: recommendedTier === 'smoke'
-            ? 'npm run test:smoke'
-            : (recommendedTier === 'core' ? 'npm run test:l2 && npm run test:core' : 'npm run test:full'),
-        affectedSuites: Array.from(affectedSuites),
-        gaps: {
-            unmappedProductionFiles: unmappedFiles,
-            newMigrations,
-            newOrModifiedApiRoutes: newApiRoutes,
-        },
-        catalogSuitesTotal: catalog.suites.length,
-        aiGuardrail: 'AI 仅可依据本报告生成受影响测试清单与候选新增用例草案，严禁自动修改或放宽既有业务不变量断言。',
-    };
+    const report = evaluateImpact(entries, {
+        impactMap,
+        catalog,
+        diffInfo,
+        newApiRoutes,
+        headSha,
+        manualFiles: Boolean(args.files),
+    });
 
     fs.mkdirSync(TMP_DIR, { recursive: true });
     fs.writeFileSync(path.join(TMP_DIR, 'impact-report.json'), JSON.stringify(report, null, 2), 'utf8');
@@ -255,19 +272,21 @@ function main() {
     }
 
     console.log(`=== Chillin 变更影响分析 (${report.chillinSha} | ${report.range}) ===`);
-    console.log(`改动文件数: ${report.changedFilesCount} (新增 ${addedFiles.length} / 删除 ${deletedFiles.length}) | 命中业务域: ${report.matchedDomains.join(', ') || '无'}`);
+    console.log(`改动文件数: ${report.changedFilesCount} (新增 ${report.addedFiles.length} / 删除 ${report.deletedFiles.length}) | 命中业务域: ${report.matchedDomains.join(', ') || '无'}`);
     console.log(`推荐执行分级: ${report.recommendedTier.toUpperCase()} -> ${report.recommendedCommand}`);
     if (report.affectedSuites.length) {
         console.log(`直接受影响测试 (${report.affectedSuites.length}):`);
         for (const s of report.affectedSuites) console.log(`  - ${s}`);
     }
-    if (unmappedFiles.length || newMigrations.length || newApiRoutes.length || !diffInfo.baselineResolved) {
+    if (report.gaps.unmappedProductionFiles.length || report.gaps.newMigrations.length || report.gaps.newOrModifiedApiRoutes.length || !diffInfo.baselineResolved) {
         console.log(`\n[覆盖缺口与风险提示]`);
         if (!diffInfo.baselineResolved) console.log(`  - 基线警告: ${diffInfo.note}`);
-        if (unmappedFiles.length) console.log(`  - 未映射生产文件 (${unmappedFiles.length}): ${unmappedFiles.join(', ')}`);
-        if (newMigrations.length) console.log(`  - 涉及迁移变更: ${newMigrations.join(', ')}`);
-        if (newApiRoutes.length) console.log(`  - 涉及新增/修改 API 路由: ${newApiRoutes.join(', ')}`);
+        if (report.gaps.unmappedProductionFiles.length) console.log(`  - 未映射生产文件 (${report.gaps.unmappedProductionFiles.length}): ${report.gaps.unmappedProductionFiles.join(', ')}`);
+        if (report.gaps.newMigrations.length) console.log(`  - 涉及迁移变更: ${report.gaps.newMigrations.join(', ')}`);
+        if (report.gaps.newOrModifiedApiRoutes.length) console.log(`  - 涉及新增/修改 API 路由: ${report.gaps.newOrModifiedApiRoutes.join(', ')}`);
     }
 }
 
-main();
+if (process.argv[1] && import.meta.url === pathToFileURL(path.resolve(process.argv[1])).href) {
+    main();
+}

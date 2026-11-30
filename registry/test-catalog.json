@@ -162,7 +162,7 @@
         "full"
       ],
       "domains": [
-        "backup",
+        "backup-restore",
         "media",
         "reader"
       ],
@@ -286,6 +286,24 @@
       ],
       "invariants": [
         "INV-01"
+      ]
+    },
+    {
+      "id": "TC-MON-01",
+      "file": "tests/13-harness-monitoring.spec.mjs",
+      "layer": "L3",
+      "priority": "P1",
+      "tiers": [
+        "core",
+        "full"
+      ],
+      "domains": [
+        "qa-infra",
+        "auth"
+      ],
+      "invariants": [
+        "INV-08",
+        "INV-14"
       ]
     }
   ]

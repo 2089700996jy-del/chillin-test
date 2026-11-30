@@ -14,8 +14,8 @@ export const MONITORING_TAXONOMY = {
         'Trusted Types & CSP violations',
         'HTTP 5xx responses on /api/*',
         'HTTP 4xx/5xx on static assets',
-        'Post-authentication 401 session-race responses',
-        'Console.error messages (strictConsole mode)',
+        'Post-authentication 401 session-race responses (enabled by default)',
+        'Console.error messages (enabled by default)',
     ],
     allowed: [
         'Pre-login /api/auth/me 401 probe on initial load',
@@ -41,6 +41,8 @@ export async function attachPwaHarness(context, options = {}) {
     const virtualIp = `10.20.${(rnd[0] % 240) + 1}.${(rnd[1] % 240) + 1}`;
     await context.setExtraHTTPHeaders({ 'x-e2e-client-ip': virtualIp });
 
+    const PRE_LOGIN_ALLOWED_401_PATHS = new Set(['/api/auth/me', '/api/auth/refresh']);
+
     const state = {
         authenticated: false,
         pageErrors: [],
@@ -49,8 +51,30 @@ export async function attachPwaHarness(context, options = {}) {
         api5xx: [],
         staticErrors: [],
         allowedEvents: [],
+        expectedFaults: [],
+        sawPreLoginAllowed401: false,
         allowServerErrors: Boolean(options.allowServerErrors),
         allowConsoleErrors: Boolean(options.allowConsoleErrors),
+    };
+
+    const matchExpectedFault = ({ pathname, status, consoleText }) => {
+        for (const rule of state.expectedFaults) {
+            if (rule.pathname && pathname !== rule.pathname) continue;
+            if (rule.pathPrefix && !pathname.startsWith(rule.pathPrefix)) continue;
+            if (typeof status === 'number') {
+                const min = rule.statusMin ?? rule.status ?? 0;
+                const max = rule.statusMax ?? rule.status ?? 999;
+                if (status < min || status > max) continue;
+            }
+            if (consoleText && rule.consolePattern) {
+                const re = rule.consolePattern instanceof RegExp
+                    ? rule.consolePattern
+                    : new RegExp(rule.consolePattern);
+                if (!re.test(consoleText)) continue;
+            }
+            return rule;
+        }
+        return null;
     };
 
     // Guardrail: never allow tests to silently hit production Pages/Worker
@@ -69,12 +93,41 @@ export async function attachPwaHarness(context, options = {}) {
                     state.allowedEvents.push(`[allowed console.error] ${text.slice(0, 120)}`);
                     return;
                 }
-                if (text.includes('net::ERR_INTERNET_DISCONNECTED') || text.includes('Failed to load resource: net::ERR_FAILED')) {
+                if (
+                    text.includes('net::ERR_INTERNET_DISCONNECTED')
+                    || text.includes('Failed to load resource: net::ERR_FAILED')
+                    || text.includes('net::ERR_NAME_NOT_RESOLVED')
+                ) {
                     state.allowedEvents.push(`[allowed offline console] ${text.slice(0, 120)}`);
                     return;
                 }
                 const locUrl = msg.location?.()?.url || '';
-                if (!state.authenticated && text.includes('status of 401') && (!locUrl || locUrl.includes('/api/auth/me') || locUrl.includes('/api/auth/refresh'))) {
+                let locPathname = '';
+                try {
+                    if (locUrl) locPathname = new URL(locUrl).pathname;
+                } catch {
+                    locPathname = '';
+                }
+
+                const statusMatch = text.match(/status of (\d{3})/);
+                const parsedStatus = statusMatch ? Number(statusMatch[1]) : undefined;
+                if (locPathname && typeof parsedStatus === 'number') {
+                    const matchedRule = matchExpectedFault({
+                        pathname: locPathname,
+                        status: parsedStatus,
+                        consoleText: text,
+                    });
+                    if (matchedRule) {
+                        state.allowedEvents.push(`[allowed expected fault console: ${matchedRule.reason}] ${locPathname} (${parsedStatus})`);
+                        return;
+                    }
+                }
+
+                if (
+                    !state.authenticated
+                    && text.includes('status of 401')
+                    && (PRE_LOGIN_ALLOWED_401_PATHS.has(locPathname) || (!locUrl && state.sawPreLoginAllowed401))
+                ) {
                     state.allowedEvents.push(`[allowed pre-login 401 console] ${locUrl || text.slice(0, 120)}`);
                     return;
                 }
@@ -86,11 +139,19 @@ export async function attachPwaHarness(context, options = {}) {
             if (!url.startsWith(runtime.appOrigin)) return;
             const pathname = new URL(url).pathname;
             if (pathname.startsWith('/api/')) {
+                const matchedRule = matchExpectedFault({ pathname, status: res.status() });
+                if (matchedRule) {
+                    state.allowedEvents.push(`[allowed expected fault: ${matchedRule.reason}] ${res.status()} ${res.request().method()} ${pathname}`);
+                    return;
+                }
                 if (res.status() === 401) {
-                    if (state.authenticated) {
+                    if (!state.authenticated && PRE_LOGIN_ALLOWED_401_PATHS.has(pathname)) {
+                        state.sawPreLoginAllowed401 = true;
+                        state.allowedEvents.push(`[allowed pre-login 401] ${res.request().method()} ${pathname}`);
+                    } else if (state.authenticated) {
                         state.postAuth401s.push(`[401 after login] ${res.request().method()} ${pathname}`);
                     } else {
-                        state.allowedEvents.push(`[allowed pre-login 401] ${res.request().method()} ${pathname}`);
+                        state.postAuth401s.push(`[unexpected pre-login 401] ${res.request().method()} ${pathname}`);
                     }
                 }
                 if (res.status() >= 500) {
@@ -113,8 +174,24 @@ export async function attachPwaHarness(context, options = {}) {
         runtime,
         state,
         markAuthenticated() { state.authenticated = true; },
+        markUnauthenticated() {
+            state.authenticated = false;
+            state.sawPreLoginAllowed401 = false;
+        },
         setAllowServerErrors(v) { state.allowServerErrors = v; },
         setAllowConsoleErrors(v) { state.allowConsoleErrors = v; },
+        allowExpectedFault(rule) {
+            if (!rule || (!rule.pathname && !rule.pathPrefix)) {
+                throw new Error('allowExpectedFault requires pathname or pathPrefix');
+            }
+            state.expectedFaults.push({
+                ...rule,
+                reason: rule.reason || 'expected fault injection',
+            });
+        },
+        clearExpectedFaults() {
+            state.expectedFaults.length = 0;
+        },
         clearBugs() {
             state.pageErrors.length = 0;
             state.consoleErrors.length = 0;
@@ -135,17 +212,19 @@ export async function attachPwaHarness(context, options = {}) {
                 unchecked: MONITORING_TAXONOMY.unchecked,
             };
         },
-        assertNoBugs(label = 'Page health', { strictConsole = false } = {}) {
+        assertNoBugs(label = 'Page health', { strictConsole = true } = {}) {
             const problems = [
                 ...state.pageErrors,
                 ...state.api5xx,
                 ...state.staticErrors,
+                ...state.postAuth401s,
                 ...(strictConsole ? state.consoleErrors : []),
-                ...(strictConsole ? state.postAuth401s : []),
             ];
             expect(problems, `${label} detected unexpected runtime/network errors:\n${problems.join('\n')}`).toEqual([]);
         },
         async registerAndEnter(page, user) {
+            state.authenticated = false;
+            state.sawPreLoginAllowed401 = false;
             await page.goto(runtime.appOrigin + '/', { waitUntil: 'load' });
             await expect(page.locator('#auth-overlay')).toBeVisible();
             await expect(page.locator('#auth-overlay')).not.toHaveClass(/hidden/);
@@ -161,6 +240,8 @@ export async function attachPwaHarness(context, options = {}) {
             state.authenticated = true;
         },
         async loginAndEnter(page, user) {
+            state.authenticated = false;
+            state.sawPreLoginAllowed401 = false;
             await page.goto(runtime.appOrigin + '/', { waitUntil: 'load' });
             await expect(page.locator('#auth-overlay')).not.toHaveClass(/hidden/);
 

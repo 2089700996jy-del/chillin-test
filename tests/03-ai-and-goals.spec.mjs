@@ -50,9 +50,13 @@ test.describe('P1/P2 AI 记忆回响、Agent 目标闭环与外部异常降级�
 
         harness.assertNoBugs('AI 记忆回响正常流');
 
-        // 故障注入：让上游 LLM 返回 500，验证前端降级不崩溃
-        harness.setAllowServerErrors(true);
-        harness.setAllowConsoleErrors(true);
+        // 故障注入：让上游 LLM 返回 500，验证前端降级不崩溃（仅放行 /api/ai/chat 5xx）
+        harness.allowExpectedFault({
+            pathname: '/api/ai/chat',
+            statusMin: 500,
+            statusMax: 599,
+            reason: 'fake-externals error500 fault injection',
+        });
         await setExternalFaultMode({ mode: 'error500', delayMs: 0 });
 
         // 发送命中花园语料的提问，确保真实触发上游 LLM 请求并命中 500 故障注入
