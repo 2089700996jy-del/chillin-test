@@ -94,6 +94,7 @@ jobs:
           path: chillin
 
       - name: Verify exact Chillin commit checkout
+        id: chillin_checkout
         working-directory: chillin
         env:
           EXPECTED_SHA: ${{ steps.validate_inputs.outputs.expected_sha }}
@@ -104,6 +105,19 @@ jobs:
             echo "::error::Checkout mismatch! Expected $EXPECTED_SHA, got $ACTUAL_SHA"
             exit 1
           fi
+          {
+            echo "actual_sha=$ACTUAL_SHA"
+            echo "started_at=$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+          } >> "$GITHUB_OUTPUT"
+
+      - name: Report QA started to Chillin ops
+        env:
+          CHILLIN_OPS_EVENTS_URL: ${{ secrets.CHILLIN_OPS_EVENTS_URL }}
+          OPS_WEBHOOK_SECRET_QA: ${{ secrets.OPS_WEBHOOK_SECRET_QA }}
+          QA_EVENT_TYPE: qa.started
+          CHILLIN_SHA: ${{ steps.chillin_checkout.outputs.actual_sha }}
+          STARTED_AT: ${{ steps.chillin_checkout.outputs.started_at }}
+        run: node chillin-test/scripts/report-ops.mjs
 
       - uses: actions/setup-node@v4
         with:
@@ -170,6 +184,7 @@ jobs:
           echo "Selected QA tier: $TIER (impact=$IMPACT_TIER, event=$EVENT_NAME, missing_dispatch_before=$MISSING_DISPATCH_BEFORE)"
 
       - name: Run L2 integration tests
+        id: l2_tests
         if: steps.resolve_tier.outputs.tier == 'core' || steps.resolve_tier.outputs.tier == 'full'
         working-directory: chillin-test
         env:
@@ -178,6 +193,7 @@ jobs:
         run: npm run test:l2
 
       - name: Run Playwright E2E suite
+        id: e2e_tests
         working-directory: chillin-test
         env:
           CHILLIN_ROOT: ${{ github.workspace }}/chillin
@@ -230,3 +246,28 @@ jobs:
           retention-days: 3
           path: |
             chillin-test/playwright-report/
+
+      - name: Report QA completed to Chillin ops
+        if: always()
+        env:
+          CHILLIN_OPS_EVENTS_URL: ${{ secrets.CHILLIN_OPS_EVENTS_URL }}
+          OPS_WEBHOOK_SECRET_QA: ${{ secrets.OPS_WEBHOOK_SECRET_QA }}
+          QA_EVENT_TYPE: qa.completed
+          CHILLIN_SHA: ${{ steps.chillin_checkout.outputs.actual_sha || github.event.client_payload.sha }}
+          STARTED_AT: ${{ steps.chillin_checkout.outputs.started_at }}
+          QA_TIER: ${{ steps.resolve_tier.outputs.tier || 'unknown' }}
+          L1_OUTCOME: ${{ steps.l1_gate.outcome }}
+          L2_OUTCOME: ${{ steps.l2_tests.outcome }}
+          E2E_OUTCOME: ${{ steps.e2e_tests.outcome }}
+          JOB_STATUS: ${{ job.status }}
+        run: |
+          if [ "$JOB_STATUS" = "cancelled" ]; then
+            CONCLUSION="cancelled"
+          elif [ "$L1_OUTCOME" = "failure" ] || [ "$L2_OUTCOME" = "failure" ] || [ "$E2E_OUTCOME" = "failure" ] || [ "$JOB_STATUS" != "success" ]; then
+            CONCLUSION="failure"
+          else
+            CONCLUSION="success"
+          fi
+          export QA_CONCLUSION="$CONCLUSION"
+          export QA_SUMMARY="tier=${QA_TIER} l1=${L1_OUTCOME:-skipped} l2=${L2_OUTCOME:-skipped} e2e=${E2E_OUTCOME:-skipped}"
+          node chillin-test/scripts/report-ops.mjs
