@@ -155,6 +155,7 @@ test.describe('P1 PWA 离线生命线、增量补偿与双端同步冲突 @core'
             pageA.waitForResponse((r) => r.url().includes('/api/sync/pull') && r.ok()),
             pageA.reload({ waitUntil: 'load' }),
         ]);
+        await expect(pageA.locator('#sync-status')).toHaveAttribute('data-tone', 'ok', { timeout: 10_000 });
         await pageA.locator('.mobile-tab-item[data-view="notes"]').click();
         await pageA.locator('#notes-list-container .note-item', { hasText: '双端冲突靶子笔记' }).click();
         await expect(pageA.locator('#edit-note-content')).toHaveValue('设备 B 离线修改的内容 v3');
