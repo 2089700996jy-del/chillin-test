@@ -130,6 +130,7 @@ export function createAppProxyServer({ publicDir, wranglerOrigin }) {
                 return;
             }
             if (reqPath === '/') reqPath = '/index.html';
+            else if (reqPath === '/web' || reqPath === '/web/') reqPath = '/web/index.html';
 
             // Serve local same-origin config.js override at HTTP boundary (never mutating chillin repo on disk)
             if (reqPath === '/js/config.js') {
