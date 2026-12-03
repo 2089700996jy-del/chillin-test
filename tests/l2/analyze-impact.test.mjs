@@ -127,3 +127,43 @@ test('analyze-impact 新增、删除、重命名与备份工具依赖识别', ()
     assert.equal(releaseReport.recommendedTier, 'smoke');
     assert.equal(releaseReport.gaps.unmappedProductionFiles.length, 0);
 });
+
+test('impact-map 声明的测试套件必须在 test-catalog 与 Playwright @smoke/@core 标签下真实可执行', () => {
+    const impactMap = JSON.parse(fs.readFileSync(path.join(TEST_ROOT, 'registry/impact-map.json'), 'utf8'));
+    const catalog = JSON.parse(fs.readFileSync(path.join(TEST_ROOT, 'registry/test-catalog.json'), 'utf8'));
+    const byFile = new Map((catalog.suites || []).map((s) => [s.file, s]));
+
+    for (const rule of impactMap.rules || []) {
+        const tier = rule.recommendedTier || 'core';
+        for (const suiteFile of rule.suites || []) {
+            const fullPath = path.join(TEST_ROOT, suiteFile);
+            assert.ok(fs.existsSync(fullPath), `${rule.domain} 引用了不存在的测试文件: ${suiteFile}`);
+            const entry = byFile.get(suiteFile);
+            assert.ok(entry, `${rule.domain} 的套件 ${suiteFile} 缺失于 test-catalog.json`);
+            assert.ok(
+                Array.isArray(entry.tiers) && entry.tiers.includes(tier),
+                `${rule.domain} 推荐等级 ${tier}，但 test-catalog.json 中 ${suiteFile} 的 tiers=${JSON.stringify(entry.tiers)} 未包含 ${tier}`
+            );
+            if (suiteFile.endsWith('.spec.mjs')) {
+                const src = fs.readFileSync(fullPath, 'utf8');
+                if (tier === 'smoke') {
+                    assert.match(src, /@smoke\b/, `${rule.domain} 推荐 smoke，但 ${suiteFile} 缺少 @smoke 标签`);
+                } else if (tier === 'core') {
+                    assert.match(src, /@(smoke|core)\b/, `${rule.domain} 推荐 core，但 ${suiteFile} 缺少 @core 或 @smoke 标签`);
+                }
+            }
+        }
+    }
+
+    // 反向校验：test-catalog.json 中声明的 smoke/core 等级也必须与 spec 标签一致
+    for (const entry of catalog.suites || []) {
+        if (!entry.file.endsWith('.spec.mjs')) continue;
+        const src = fs.readFileSync(path.join(TEST_ROOT, entry.file), 'utf8');
+        if ((entry.tiers || []).includes('smoke')) {
+            assert.match(src, /@smoke\b/, `${entry.file} 在 test-catalog 声明了 smoke，但源码缺少 @smoke 标签`);
+        }
+        if ((entry.tiers || []).includes('core')) {
+            assert.match(src, /@(smoke|core)\b/, `${entry.file} 在 test-catalog 声明了 core，但源码缺少 @core/@smoke 标签`);
+        }
+    }
+});

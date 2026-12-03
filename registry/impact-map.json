@@ -90,6 +90,12 @@
       "suites": ["tests/04-chaos-bug-hunter.spec.mjs", "tests/11-desktop-web.spec.mjs", "tests/01-golden-flows.spec.mjs"]
     },
     {
+      "pattern": "^(workers/src/ops(-tasks)?\\.js|public/js/ops\\.js|scripts/ops-report\\.mjs)$",
+      "domain": "ops",
+      "recommendedTier": "core",
+      "suites": ["tests/12-auth-and-cron.spec.mjs", "tests/01-golden-flows.spec.mjs"]
+    },
+    {
       "pattern": "^scripts/(bump-version|changelog|check-node|css-computed-audit|ship|system-audit)\\.mjs$",
       "domain": "release-tooling",
       "recommendedTier": "smoke",

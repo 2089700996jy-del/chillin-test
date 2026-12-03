@@ -2,7 +2,7 @@ import { test, expect } from '@playwright/test';
 import { attachPwaHarness } from '../src/support/pwa-harness.mjs';
 import { uniqueUser, sampleTxtBookBuffer } from '../src/support/test-data.mjs';
 
-test.describe('Reader 云端书库、跨端进度、软删除墓碑、显式重导与并发竞争', () => {
+test.describe('Reader 云端书库、跨端进度、软删除墓碑、显式重导与并发竞争 @core', () => {
     test('跨设备上传下载、进度同步、软删墓碑同步、显式重导与并发删传', async ({ browser }) => {
         const user = uniqueUser('reader');
         const ctxA = await browser.newContext();

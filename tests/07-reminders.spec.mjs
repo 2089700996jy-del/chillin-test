@@ -2,7 +2,7 @@ import { test, expect } from '@playwright/test';
 import { attachPwaHarness } from '../src/support/pwa-harness.mjs';
 import { uniqueUser } from '../src/support/test-data.mjs';
 
-test.describe('Reminders 提醒 HTTP 边界验证 (L3)', () => {
+test.describe('Reminders 提醒 HTTP 边界验证 (L3) @core', () => {
     test('HTTP 创建提醒在未绑定微信通道时给出明确 400 提示且不崩溃', async ({ browser }) => {
         const context = await browser.newContext();
         const harness = await attachPwaHarness(context);

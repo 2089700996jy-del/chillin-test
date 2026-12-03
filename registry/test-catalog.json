@@ -49,6 +49,7 @@
       "layer": "L3+L4",
       "priority": "P1",
       "tiers": [
+        "core",
         "full"
       ],
       "domains": [
@@ -67,6 +68,7 @@
       "layer": "L3+L4",
       "priority": "P1",
       "tiers": [
+        "core",
         "full"
       ],
       "domains": [
@@ -87,6 +89,7 @@
       "layer": "L3",
       "priority": "P2",
       "tiers": [
+        "core",
         "full"
       ],
       "domains": [
@@ -104,6 +107,7 @@
       "layer": "L3",
       "priority": "P1",
       "tiers": [
+        "core",
         "full"
       ],
       "domains": [
@@ -142,6 +146,7 @@
       "layer": "L3",
       "priority": "P1",
       "tiers": [
+        "core",
         "full"
       ],
       "domains": [

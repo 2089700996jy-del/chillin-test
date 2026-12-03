@@ -2,7 +2,7 @@ import { test, expect } from '@playwright/test';
 import { attachPwaHarness } from '../src/support/pwa-harness.mjs';
 import { uniqueUser } from '../src/support/test-data.mjs';
 
-test.describe('整合自 audit-tools 的核心 UI 体验回归（分页、搜索跳转、时间线）', () => {
+test.describe('整合自 audit-tools 的核心 UI 体验回归（分页、搜索跳转、时间线） @core', () => {
     test('大量笔记自动分页续载与全站搜索跨分页扩窗高亮跳转', async ({ browser }) => {
         const context = await browser.newContext();
         const harness = await attachPwaHarness(context);

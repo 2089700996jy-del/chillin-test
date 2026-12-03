@@ -7,7 +7,7 @@ import {
 } from '../src/support/pwa-harness.mjs';
 import { uniqueUser, sampleTxtBookBuffer } from '../src/support/test-data.mjs';
 
-test.describe('P2 主动找 Bug 破坏性探针（生命周期/竞态/XSS/三主题对比度）', () => {
+test.describe('P2 主动找 Bug 破坏性探针（生命周期/竞态/XSS/三主题对比度） @core', () => {
     test('探针 1：笔记编辑防抖期间切后台 (visibilitychange) + 刷新，验证草稿不丢失', async ({ browser }) => {
         const context = await browser.newContext();
         const harness = await attachPwaHarness(context);

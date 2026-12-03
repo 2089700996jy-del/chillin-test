@@ -6,7 +6,7 @@ import {
 } from '../src/support/pwa-harness.mjs';
 import { uniqueUser } from '../src/support/test-data.mjs';
 
-test.describe('P1/P2 AI 记忆回响、Agent 目标闭环与外部异常降级探针', () => {
+test.describe('P1/P2 AI 记忆回响、Agent 目标闭环与外部异常降级探针 @core', () => {
     test.afterEach(async () => {
         await setExternalFaultMode({ mode: 'ok', delayMs: 0, clearRequests: true }).catch(() => {});
     });

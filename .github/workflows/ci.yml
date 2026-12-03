@@ -1,0 +1,60 @@
+name: Test Infra CI
+
+# 测试仓库自身 CI：每次 push / pull_request 验证测试基础设施、影响分析规则、L2 协议仿真与 Playwright 套件标签配置。
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+concurrency:
+  group: test-infra-ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  verify-test-infra:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Checkout chillin-test
+        uses: actions/checkout@v4
+        with:
+          path: chillin-test
+
+      - name: Checkout chillin (reference repo for L2 & impact-map checks)
+        uses: actions/checkout@v4
+        with:
+          repository: 2089700996jy-del/chillin
+          ref: main
+          token: ${{ secrets.CHILLIN_READ_TOKEN || github.token }}
+          fetch-depth: 1
+          path: chillin
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: Install dependencies
+        run: |
+          cd chillin && npm ci
+          cd ../chillin-test && npm ci
+
+      - name: Validate registry JSON & Playwright tier lists
+        working-directory: chillin-test
+        env:
+          CHILLIN_ROOT: ${{ github.workspace }}/chillin
+        run: |
+          node -e '
+            const fs = require("fs");
+            JSON.parse(fs.readFileSync("registry/impact-map.json", "utf8"));
+            JSON.parse(fs.readFileSync("registry/test-catalog.json", "utf8"));
+          '
+          npx playwright test --list --grep @smoke
+          CORE_LIST=$(npx playwright test --list --grep "@smoke|@core")
+          echo "$CORE_LIST"
+          echo "$CORE_LIST" | grep -q "09-reader-sync.spec.mjs"
+
+      - name: Run L2 protocol & impact-map consistency suite
+        working-directory: chillin-test
+        env:
+          CHILLIN_ROOT: ${{ github.workspace }}/chillin
+        run: npm run test:l2
