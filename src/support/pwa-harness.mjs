@@ -233,9 +233,16 @@ export async function attachPwaHarness(context, options = {}) {
             await expect(page.locator('#auth-tab-register')).toHaveAttribute('aria-selected', 'true', { timeout: 10_000 });
             await page.locator('#auth-username').fill(user.username);
             await page.locator('#auth-password').fill(user.password);
-            await page.locator('#btn-auth-submit').click();
+            const [regRes] = await Promise.all([
+                page.waitForResponse((r) => new URL(r.url()).pathname === '/api/auth/register' && r.request().method() === 'POST', { timeout: 20_000 }),
+                page.locator('#btn-auth-submit').click(),
+            ]);
+            if (!regRes.ok()) {
+                const body = await regRes.text().catch(() => '');
+                throw new Error(`registerAndEnter failed: HTTP ${regRes.status()} ${body.slice(0, 200)}`);
+            }
 
-            await expect(page.locator('#auth-overlay')).toHaveClass(/hidden/, { timeout: 15_000 });
+            await expect(page.locator('#auth-overlay')).toHaveClass(/hidden/, { timeout: 20_000 });
             await expect(page.locator('#nav-username')).toContainText(user.username, { timeout: 10_000 });
             state.authenticated = true;
         },
