@@ -65,38 +65,24 @@ jobs:
         id: select_specs
         working-directory: chillin-test
         env:
-          EVENT_NAME: ${{ github.event_name }}
           BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before || '' }}
-          HEAD_SHA: ${{ github.sha }}
-        run: |
-          node -e '
-            const { execFileSync } = require("node:child_process");
-            const fs = require("node:fs");
-            let changed = [];
-            try {
-              const base = (process.env.BASE_SHA || "").trim();
-              if (base && !/^0+$/.test(base)) {
-                const raw = execFileSync("git", ["diff", "--name-only", `${base}..${process.env.HEAD_SHA}`], { encoding: "utf8" });
-                changed = raw.split(/\r?\n/).map(s => s.trim()).filter(Boolean);
-              }
-            } catch {}
-            const infraChanged = changed.length === 0 || changed.some(f =>
-              /^(src\/|playwright\.config\.mjs|package\.json|\.github\/workflows\/|registry\/)/.test(f)
-            );
-            const changedSpecs = changed.filter(f => /^tests\/.*\.spec\.mjs$/.test(f) && fs.existsSync(f));
-            const targets = new Set(["tests/01-golden-flows.spec.mjs"]);
-            if (infraChanged) targets.add("tests/13-harness-monitoring.spec.mjs");
-            for (const s of changedSpecs) targets.add(s);
-            fs.appendFileSync(process.env.GITHUB_OUTPUT, `specs=${Array.from(targets).join(" ")}\n`);
-            console.log("Changed files:", changed.length, "Selected browser specs:", Array.from(targets).join(", "));
-          '
+          HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: node scripts/select-ci-specs.mjs
 
       - name: Run real Playwright browser verification
         working-directory: chillin-test
         env:
           CHILLIN_ROOT: ${{ github.workspace }}/chillin
+          PLAN_MODE: ${{ steps.select_specs.outputs.mode }}
+          PLAN_GREP: ${{ steps.select_specs.outputs.grep }}
+          PLAN_SPECS: ${{ steps.select_specs.outputs.specs }}
         run: |
-          npx playwright test ${{ steps.select_specs.outputs.specs }}
+          if [ "$PLAN_MODE" = "fallback-core" ]; then
+            echo "Fallback to core suite (${{ steps.select_specs.outputs.reason }})"
+            npx playwright test --grep "${PLAN_GREP:-@smoke|@core}"
+          else
+            npx playwright test ${PLAN_SPECS}
+          fi
 
       - name: Publish Step Summary
         if: always()

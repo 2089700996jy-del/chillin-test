@@ -188,3 +188,28 @@ test('report-ops CLI 在 GitHub Actions 缺失密钥时必须失败，本地开�
     }
     assert.equal(failed, true, 'GitHub Actions 下缺失 OPS_WEBHOOK_SECRET_QA 绝不能静默成功');
 });
+
+test('select-ci-specs 对基线缺失保守回退 core，支持新增/重命名 spec 与基础设施广域验证', async () => {
+    const { parseGitNameStatus, selectCiPlaywrightTargets } = await import('../../scripts/select-ci-specs.mjs');
+
+    // 1. diff 解析失败/缺失基线 -> 保守回退 core
+    const fallback = selectCiPlaywrightTargets([], { diffResolved: false });
+    assert.equal(fallback.mode, 'fallback-core');
+    assert.equal(fallback.grep, '@smoke|@core');
+
+    // 2. 新增 / 重命名 spec -> 精确选中新 spec + 01-golden-flows
+    const renamed = parseGitNameStatus('R100\ttests/old-sync.spec.mjs\ttests/09-reader-sync.spec.mjs\nA\ttests/07-reminders.spec.mjs');
+    const targeted = selectCiPlaywrightTargets(renamed, { diffResolved: true, existsFn: () => true });
+    assert.equal(targeted.mode, 'spec-targeted');
+    assert.ok(targeted.specs.includes('tests/01-golden-flows.spec.mjs'));
+    assert.ok(targeted.specs.includes('tests/09-reader-sync.spec.mjs'));
+    assert.ok(targeted.specs.includes('tests/07-reminders.spec.mjs'));
+
+    // 3. src/support 或 registry 变更 -> 广域验证 (01 + 02 + 13)
+    const infra = parseGitNameStatus('M\tsrc/support/pwa-harness.mjs');
+    const infraPlan = selectCiPlaywrightTargets(infra, { diffResolved: true, existsFn: () => true });
+    assert.equal(infraPlan.mode, 'infra-targeted');
+    assert.ok(infraPlan.specs.includes('tests/01-golden-flows.spec.mjs'));
+    assert.ok(infraPlan.specs.includes('tests/02-pwa-offline-sync.spec.mjs'));
+    assert.ok(infraPlan.specs.includes('tests/13-harness-monitoring.spec.mjs'));
+});
