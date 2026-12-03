@@ -111,6 +111,8 @@ jobs:
           } >> "$GITHUB_OUTPUT"
 
       - name: Report QA started to Chillin ops
+        id: report_qa_started
+        continue-on-error: true
         env:
           CHILLIN_OPS_EVENTS_URL: ${{ secrets.CHILLIN_OPS_EVENTS_URL }}
           OPS_WEBHOOK_SECRET_QA: ${{ secrets.OPS_WEBHOOK_SECRET_QA }}
@@ -208,26 +210,6 @@ jobs:
             npm test
           fi
 
-      - name: Publish QA report to GitHub Step Summary
-        if: always()
-        run: |
-          if [ -f "chillin-test/test-results/bug-report.md" ]; then
-            node -e '
-              const fs = require("fs");
-              const raw = fs.readFileSync("chillin-test/test-results/bug-report.md", "utf8");
-              const limit = 512 * 1024;
-              const out = raw.length > limit
-                ? raw.slice(0, limit) + "\n\n> ⚠️ 报告已截断（超出 GitHub Step Summary 安全上限），完整内容请下载下方 Artifact。\n"
-                : raw;
-              fs.appendFileSync(process.env.GITHUB_STEP_SUMMARY, out + "\n", "utf8");
-            '
-          else
-            {
-              echo "## Chillin QA Report"
-              echo "No bug-report.md generated (L1 or setup failed before Playwright run)."
-            } >> "$GITHUB_STEP_SUMMARY"
-          fi
-
       - name: Upload QA summary (lightweight, 3 days)
         if: always()
         uses: actions/upload-artifact@v4
@@ -248,6 +230,7 @@ jobs:
             chillin-test/playwright-report/
 
       - name: Report QA completed to Chillin ops
+        id: report_qa_completed
         if: always()
         env:
           CHILLIN_OPS_EVENTS_URL: ${{ secrets.CHILLIN_OPS_EVENTS_URL }}
@@ -271,3 +254,51 @@ jobs:
           export QA_CONCLUSION="$CONCLUSION"
           export QA_SUMMARY="tier=${QA_TIER} l1=${L1_OUTCOME:-skipped} l2=${L2_OUTCOME:-skipped} e2e=${E2E_OUTCOME:-skipped}"
           node chillin-test/scripts/report-ops.mjs
+
+      - name: Publish QA & Ops summary to GitHub Step Summary
+        if: always()
+        env:
+          QA_TIER: ${{ steps.resolve_tier.outputs.tier || 'unknown' }}
+          L1_OUTCOME: ${{ steps.l1_gate.outcome || 'skipped' }}
+          L2_OUTCOME: ${{ steps.l2_tests.outcome || 'skipped' }}
+          E2E_OUTCOME: ${{ steps.e2e_tests.outcome || 'skipped' }}
+          JOB_STATUS: ${{ job.status }}
+          STARTED_OPS_STATUS: ${{ steps.report_qa_started.outputs.ops_status || 'not_run' }}
+          STARTED_OPS_REASON: ${{ steps.report_qa_started.outputs.ops_reason || '' }}
+          COMPLETED_OPS_STATUS: ${{ steps.report_qa_completed.outputs.ops_status || 'not_run' }}
+          COMPLETED_OPS_REASON: ${{ steps.report_qa_completed.outputs.ops_reason || '' }}
+        run: |
+          node -e '
+            const fs = require("fs");
+            const l1 = process.env.L1_OUTCOME;
+            const l2 = process.env.L2_OUTCOME;
+            const e2e = process.env.E2E_OUTCOME;
+            const job = process.env.JOB_STATUS;
+            const qaConclusion = job === "cancelled"
+              ? "cancelled"
+              : (l1 === "failure" || l2 === "failure" || e2e === "failure" ? "failure" : (l1 === "success" && e2e === "success" ? "success" : job));
+            const lines = [
+              "## Chillin QA & Ops 联调状态",
+              "",
+              `- **QA 测试结论**：\`${qaConclusion}\`（tier=\`${process.env.QA_TIER}\`, L1=\`${l1}\`, L2=\`${l2}\`, E2E=\`${e2e}\`）`,
+              `- **\`qa.started\` 上报**：\`${process.env.STARTED_OPS_STATUS}\`${process.env.STARTED_OPS_REASON ? `（${process.env.STARTED_OPS_REASON}）` : ""}`,
+              `- **\`qa.completed\` 上报**：\`${process.env.COMPLETED_OPS_STATUS}\`${process.env.COMPLETED_OPS_REASON ? `（${process.env.COMPLETED_OPS_REASON}）` : ""}`,
+              ""
+            ];
+            if (process.env.COMPLETED_OPS_STATUS === "unconfigured") {
+              lines.push("> ❌ **运维上报未配置**：请检查 `CHILLIN_OPS_EVENTS_URL` 与 `OPS_WEBHOOK_SECRET_QA`。");
+            } else if (process.env.COMPLETED_OPS_STATUS === "failed") {
+              lines.push(`> ❌ **运维上报失败**：${process.env.COMPLETED_OPS_REASON || "未知错误"}`);
+            }
+            if (fs.existsSync("chillin-test/test-results/bug-report.md")) {
+              const raw = fs.readFileSync("chillin-test/test-results/bug-report.md", "utf8");
+              const limit = 512 * 1024;
+              const out = raw.length > limit
+                ? raw.slice(0, limit) + "\n\n> ⚠️ 报告已截断（超出 GitHub Step Summary 安全上限），完整内容请下载下方 Artifact。\n"
+                : raw;
+              lines.push("", out);
+            } else {
+              lines.push("", "> 未生成 `bug-report.md`（可能在 Playwright 执行前已失败）。");
+            }
+            fs.appendFileSync(process.env.GITHUB_STEP_SUMMARY, lines.join("\n") + "\n", "utf8");
+          '

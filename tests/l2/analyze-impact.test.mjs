@@ -167,3 +167,24 @@ test('impact-map 声明的测试套件必须在 test-catalog 与 Playwright @smo
         }
     }
 });
+
+test('report-ops CLI 在 GitHub Actions 缺失密钥时必须失败，本地开发允许显式标记未配置', () => {
+    const scriptPath = path.join(TEST_ROOT, 'scripts/report-ops.mjs');
+    const localOut = execFileSync(process.execPath, [scriptPath], {
+        env: { ...process.env, GITHUB_ACTIONS: '', QA_EVENT_TYPE: 'qa.completed', CHILLIN_OPS_EVENTS_URL: '', OPS_WEBHOOK_SECRET_QA: '', CHILLIN_SHA: 'a'.repeat(40) },
+        encoding: 'utf8'
+    });
+    assert.match(localOut, /UNCONFIGURED \(local dev\)/);
+
+    let failed = false;
+    try {
+        execFileSync(process.execPath, [scriptPath], {
+            env: { ...process.env, GITHUB_ACTIONS: 'true', QA_EVENT_TYPE: 'qa.completed', CHILLIN_OPS_EVENTS_URL: '', OPS_WEBHOOK_SECRET_QA: '', CHILLIN_SHA: 'a'.repeat(40) },
+            encoding: 'utf8',
+            stdio: 'pipe'
+        });
+    } catch (err) {
+        failed = err.status !== 0 && /::error::/.test(String(err.stderr || ''));
+    }
+    assert.equal(failed, true, 'GitHub Actions 下缺失 OPS_WEBHOOK_SECRET_QA 绝不能静默成功');
+});
