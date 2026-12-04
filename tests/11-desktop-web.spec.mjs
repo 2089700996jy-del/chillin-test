@@ -70,9 +70,25 @@ test.describe('Desktop Web (1280×800 Chromium) 核心体验验证', () => {
         ]);
         await expect(page.locator('#web-content .web-note-nav-title', { hasText: 'Web工作台笔记' })).toBeVisible();
 
+        await page.locator('#web-nav .web-top-pill[data-view="weeklies"]').click();
+        await expect(page).toHaveURL(/#\/weeklies/);
+        await expect(page.locator('#web-content .web-page-title')).toHaveText('周记');
+
         await page.locator('#web-nav .web-top-pill[data-view="agent"]').click();
         await expect(page).toHaveURL(/#\/agent/);
         await expect(page.locator('#web-content .web-page-title')).toHaveText('Agent 协同');
+
+        // AI 记忆回响抽屉与账号安全设置抽屉
+        await page.locator('#web-dock-ai').click();
+        await expect(page.locator('#web-ai-drawer')).toHaveClass(/open/);
+        await page.locator('#web-ai-close').click();
+        await expect(page.locator('#web-ai-drawer')).not.toHaveClass(/open/);
+
+        await page.locator('#web-dock-settings').click();
+        await expect(page.locator('#web-settings-drawer')).toHaveClass(/open/);
+        await expect(page.locator('#web-sessions-list')).toBeVisible();
+        await page.locator('#web-settings-close').click();
+        await expect(page.locator('#web-settings-drawer')).not.toHaveClass(/open/);
 
         await page.locator('#web-nav .web-top-pill[data-view="ops"]').click();
         await expect(page).toHaveURL(/#\/ops/);
