@@ -30,28 +30,24 @@ test.describe('Desktop Web (1280×800 Chromium) 核心体验验证', () => {
             page.locator('#web-auth-submit').click(),
         ]);
 
-        // 2. 登录后自动进入 Corbel 运维工作台，无横向溢出
+        // 2. 登录后自动进入极简个人工作台，无横向溢出
         await expect(page.locator('#web-auth-screen')).toHaveClass(/is-hidden/, { timeout: 15_000 });
         await expect(page.locator('#web-app-screen')).not.toHaveClass(/is-hidden/, { timeout: 15_000 });
-        await expect(page.locator('#web-content .web-page-title')).toHaveText('运维工作台');
-        await expect(page.locator('#web-content .web-kpi-card')).toHaveCount(4);
-        await expect(page.locator('#web-content .web-hero-panel')).toBeVisible();
+        await expect(page.locator('#web-content .web-page-title')).toHaveText('个人工作台');
+        await expect(page.locator('#web-content .web-wb-card')).toHaveCount(3);
+        await expect(page.locator('#web-content .web-wb-lower')).toBeVisible();
+        await expect(page.locator('#web-content .web-rhythm-bars')).toBeVisible();
 
         const overflow = await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1);
         expect(overflow).toBe(true);
 
-        // 3. 渐进披露抽屉：展开并收起三端 SHA 详情，以及卡片双向展开/收回
-        await page.locator('[data-toggle-sha]').first().click();
-        await expect(page.locator('#web-sha-disclosure')).toHaveClass(/open/);
-        await page.locator('.web-hero-link[data-toggle-sha]').click();
-        await expect(page.locator('#web-sha-disclosure')).not.toHaveClass(/open/);
+        // 3. 最近更新筛选与工作台卡片交互
+        await page.locator('[data-recent-filter="feeds"]').click();
+        await expect(page.locator('[data-recent-filter="feeds"]')).toHaveClass(/active/);
+        await page.locator('[data-recent-filter="all"]').click();
+        await expect(page.locator('[data-recent-filter="all"]')).toHaveClass(/active/);
 
-        await page.locator('[data-jump-seg="workers"]').first().click();
-        await expect(page.locator('[data-ops-seg="workers"]')).toHaveClass(/active/);
-        await page.locator('[data-jump-seg="workers"]').first().click();
-        await expect(page.locator('[data-ops-seg="overview"]')).toHaveClass(/active/);
-
-        // 4. 顶部胶囊导航切换与随手记 / 知识笔记 CRUD / Agent 协同
+        // 4. 顶部胶囊导航切换与随手记 / 笔记 CRUD / Agent 协同
         await page.locator('#web-nav .web-top-pill[data-view="feeds"]').click();
         await expect(page).toHaveURL(/#\/feeds/);
         await expect(page.locator('#web-content .web-page-title')).toHaveText('随手记');
@@ -65,7 +61,7 @@ test.describe('Desktop Web (1280×800 Chromium) 核心体验验证', () => {
 
         await page.locator('#web-nav .web-top-pill[data-view="notes"]').click();
         await expect(page).toHaveURL(/#\/notes/);
-        await expect(page.locator('#web-content .web-page-title')).toHaveText('知识笔记');
+        await expect(page.locator('#web-content .web-page-title')).toHaveText('笔记');
         await page.locator('#web-note-new').click();
         await page.locator('#web-note-title').fill('Web工作台笔记');
         await page.locator('#web-note-content').fill('Corbel 极简工作台测试 WEB_SEARCH_KEY');
@@ -97,7 +93,7 @@ test.describe('Desktop Web (1280×800 Chromium) 核心体验验证', () => {
 
         await page.locator('#web-nav .web-top-pill[data-view="ops"]').click();
         await expect(page).toHaveURL(/#\/ops/);
-        await expect(page.locator('#web-content .web-page-title')).toHaveText('运维工作台');
+        await expect(page.locator('#web-content .web-page-title')).toHaveText('个人工作台');
 
         // 5. 快捷键 Ctrl+K 呼出快速指令面板并真实检索笔记内容
         await page.keyboard.press('Control+k');
