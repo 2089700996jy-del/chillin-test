@@ -56,6 +56,7 @@ jobs:
           echo "$CORE_LIST" | grep -q "09-reader-sync.spec.mjs"
 
       - name: Run L2 protocol & impact-map consistency suite
+        id: l2_tests
         working-directory: chillin-test
         env:
           CHILLIN_ROOT: ${{ github.workspace }}/chillin
@@ -70,6 +71,7 @@ jobs:
         run: node scripts/select-ci-specs.mjs
 
       - name: Run real Playwright browser verification
+        id: e2e_tests
         working-directory: chillin-test
         env:
           CHILLIN_ROOT: ${{ github.workspace }}/chillin
@@ -100,3 +102,30 @@ jobs:
           path: |
             chillin-test/playwright-report/
             chillin-test/test-results/bug-report.md
+
+      - name: Report Test Infra CI to Chillin ops
+        if: always() && github.event_name == 'push' && github.ref == 'refs/heads/main'
+        env:
+          CHILLIN_OPS_EVENTS_URL: ${{ secrets.CHILLIN_OPS_EVENTS_URL }}
+          OPS_WEBHOOK_SECRET_QA: ${{ secrets.OPS_WEBHOOK_SECRET_QA }}
+          QA_EVENT_TYPE: qa.completed
+          L2_OUTCOME: ${{ steps.l2_tests.outcome }}
+          E2E_OUTCOME: ${{ steps.e2e_tests.outcome }}
+          JOB_STATUS: ${{ job.status }}
+        run: |
+          CHILLIN_SHA=$(git -C chillin rev-parse HEAD 2>/dev/null || echo "")
+          if [ -z "$CHILLIN_SHA" ]; then
+            echo "Skip ops report: missing chillin HEAD SHA"
+            exit 0
+          fi
+          if [ "$JOB_STATUS" = "cancelled" ]; then
+            CONCLUSION="cancelled"
+          elif [ "$L2_OUTCOME" = "failure" ] || [ "$E2E_OUTCOME" = "failure" ] || [ "$JOB_STATUS" != "success" ]; then
+            CONCLUSION="failure"
+          else
+            CONCLUSION="success"
+          fi
+          export CHILLIN_SHA
+          export QA_CONCLUSION="$CONCLUSION"
+          export QA_SUMMARY="test-infra-ci l2=${L2_OUTCOME:-skipped} e2e=${E2E_OUTCOME:-skipped}"
+          node chillin-test/scripts/report-ops.mjs
