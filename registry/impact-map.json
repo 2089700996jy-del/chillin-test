@@ -84,6 +84,13 @@
       "reason": "数据导出、全量备份、恢复演练及 R2/D1 灾难恢复核心链路"
     },
     {
+      "pattern": "^public/web/",
+      "domain": "desktop-web",
+      "recommendedTier": "core",
+      "suites": ["tests/11-desktop-web.spec.mjs", "tests/01-golden-flows.spec.mjs", "tests/08-rag-and-isolation.spec.mjs"],
+      "reason": "桌面端 /web/ 工作台与个人知识库界面变更"
+    },
+    {
       "pattern": "^(public/style\\.css|public/index\\.html|public/app\\.js|public/js/search\\.js|public/js/router\\.js|public/js/version\\.js|public/version\\.json)$",
       "domain": "ux-a11y",
       "recommendedTier": "full",

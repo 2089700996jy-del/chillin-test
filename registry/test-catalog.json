@@ -181,6 +181,7 @@
       "layer": "L3",
       "priority": "P1",
       "tiers": [
+        "core",
         "full"
       ],
       "domains": [

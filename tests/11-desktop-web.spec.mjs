@@ -3,7 +3,7 @@ import { attachPwaHarness } from '../src/support/pwa-harness.mjs';
 import { uniqueUser } from '../src/support/test-data.mjs';
 import { readRuntime } from '../src/env/ports.mjs';
 
-test.describe('Desktop Web (1280×800 Chromium) 核心体验验证', () => {
+test.describe('Desktop Web (1280×800 Chromium) 核心体验验证 @core', () => {
     test('桌面端自动分流 /web/、极简登录、运维工作台、导航切换、Cmd+K 与防误触退出', async ({ browser }) => {
         const context = await browser.newContext({ viewport: { width: 1280, height: 800 } });
         const harness = await attachPwaHarness(context);
@@ -111,5 +111,108 @@ test.describe('Desktop Web (1280×800 Chromium) 核心体验验证', () => {
 
         harness.assertNoBugs('Desktop Web (1280×800)');
         await context.close();
+    });
+
+    test('网页剪藏完整链路：添加收藏 -> 剪藏失败恢复重试 -> 防重复创建 -> 跨设备同步验证', async ({ browser }) => {
+        const { appOrigin } = readRuntime();
+        const user = uniqueUser('clip');
+
+        const deviceA = await browser.newContext({ viewport: { width: 1280, height: 800 } });
+        const harnessA = await attachPwaHarness(deviceA);
+        const pageA = await deviceA.newPage();
+
+        const regRes = await pageA.request.post(`${appOrigin}/api/auth/register`, {
+            data: { username: user.username, password: user.password },
+        });
+        expect(regRes.ok()).toBe(true);
+        await deviceA.clearCookies();
+
+        await pageA.goto(appOrigin + '/web/#/ops', { waitUntil: 'load' });
+        await pageA.locator('#web-auth-username').fill(user.username);
+        await pageA.locator('#web-auth-password').fill(user.password);
+        await Promise.all([
+            pageA.waitForResponse((r) => new URL(r.url()).pathname === '/api/auth/login' && r.ok(), { timeout: 15_000 }),
+            pageA.locator('#web-auth-submit').click(),
+        ]);
+        await expect(pageA.locator('#web-app-screen')).not.toHaveClass(/is-hidden/, { timeout: 15_000 });
+
+        // 1. 进入收藏，添加一条真实网页收藏
+        await pageA.locator('#web-nav .web-top-pill[data-view="bookmarks"]').click();
+        await expect(pageA).toHaveURL(/#\/bookmarks/);
+        const clipUrl = `https://example.com/clip-${Date.now()}`;
+        const clipTitle = 'WebClip 跨端验证文章';
+        await pageA.locator('#web-bm-title').fill(clipTitle);
+        await pageA.locator('#web-bm-url').fill(clipUrl);
+        await Promise.all([
+            pageA.waitForResponse((r) => (r.url().includes('/api/sync/batch') || r.url().includes('/api/bookmarks')) && r.ok()),
+            pageA.locator('#web-bm-form button[type="submit"]').click(),
+        ]);
+        await expect(pageA.locator('[data-clip-bm]').first()).toBeVisible();
+
+        // 2. 模拟剪藏接口返回正文，但首次云端同步失败（验证本地保留且不误报成功）
+        await pageA.route('**/api/bookmarks/clip', async (route) => {
+            await route.fulfill({
+                status: 200,
+                contentType: 'application/json',
+                body: JSON.stringify({
+                    ok: true,
+                    title: clipTitle,
+                    url: clipUrl,
+                    content: `> 来源：[${clipTitle}](${clipUrl})\n\n这是网页剪藏提炼的核心内容。`,
+                }),
+            });
+        });
+
+        let forceSyncFail = true;
+        await pageA.route('**/api/sync/batch', async (route) => {
+            if (forceSyncFail) {
+                await route.fulfill({ status: 500, contentType: 'application/json', body: JSON.stringify({ error: 'simulated sync failure' }) });
+                return;
+            }
+            await route.continue();
+        });
+
+        harnessA.allowExpectedFault({ pathname: '/api/sync/batch', status: 500, reason: 'simulated clip sync failure' });
+        await pageA.locator('[data-clip-bm]').first().click();
+        await expect(pageA).toHaveURL(/#\/notes/, { timeout: 10_000 });
+        await expect(pageA.locator('#toast-container')).toContainText('云端同步失败');
+        await expect(pageA.locator('#web-note-title')).toHaveValue(clipTitle);
+
+        // 3. 恢复云端通道并触发重试同步至云端
+        forceSyncFail = false;
+        harnessA.clearExpectedFaults();
+        await Promise.all([
+            pageA.waitForResponse((r) => r.url().includes('/api/sync/batch') && r.status() === 200, { timeout: 15_000 }),
+            pageA.locator('#web-dock-sync').click(),
+        ]);
+
+        // 4. 回到收藏再次点击同一条剪藏，验证更新复用而不重复创建多条笔记
+        await pageA.locator('#web-nav .web-top-pill[data-view="bookmarks"]').click();
+        await Promise.all([
+            pageA.waitForResponse((r) => r.url().includes('/api/sync/batch') && r.status() === 200, { timeout: 15_000 }),
+            pageA.locator('[data-clip-bm]').first().click(),
+        ]);
+        await expect(pageA).toHaveURL(/#\/notes/, { timeout: 10_000 });
+        await expect(pageA.locator('#web-content .web-note-nav-title', { hasText: clipTitle })).toHaveCount(1);
+
+        // 5. 新开设备 B 登录同一账号，验证笔记已从云端真实同步
+        const deviceB = await browser.newContext({ viewport: { width: 1280, height: 800 } });
+        const harnessB = await attachPwaHarness(deviceB);
+        const pageB = await deviceB.newPage();
+        await pageB.goto(appOrigin + '/web/#/ops', { waitUntil: 'load' });
+        await pageB.locator('#web-auth-username').fill(user.username);
+        await pageB.locator('#web-auth-password').fill(user.password);
+        await Promise.all([
+            pageB.waitForResponse((r) => new URL(r.url()).pathname === '/api/auth/login' && r.ok(), { timeout: 15_000 }),
+            pageB.locator('#web-auth-submit').click(),
+        ]);
+        await expect(pageB.locator('#web-app-screen')).not.toHaveClass(/is-hidden/, { timeout: 15_000 });
+        await pageB.locator('#web-nav .web-top-pill[data-view="notes"]').click();
+        await expect(pageB.locator('#web-content .web-note-nav-title', { hasText: clipTitle })).toBeVisible({ timeout: 15_000 });
+
+        harnessA.assertNoBugs('Desktop Web Clip Device A');
+        harnessB.assertNoBugs('Desktop Web Clip Device B');
+        await deviceA.close();
+        await deviceB.close();
     });
 });
