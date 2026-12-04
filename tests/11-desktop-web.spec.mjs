@@ -40,11 +40,16 @@ test.describe('Desktop Web (1280×800 Chromium) 核心体验验证', () => {
         const overflow = await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1);
         expect(overflow).toBe(true);
 
-        // 3. 渐进披露抽屉：展开并收起三端 SHA 详情
+        // 3. 渐进披露抽屉：展开并收起三端 SHA 详情，以及卡片双向展开/收回
         await page.locator('[data-toggle-sha]').first().click();
-        await expect(page.locator('#web-content .web-disclosure')).toHaveClass(/open/);
+        await expect(page.locator('#web-sha-disclosure')).toHaveClass(/open/);
         await page.locator('.web-hero-link[data-toggle-sha]').click();
-        await expect(page.locator('#web-content .web-disclosure')).not.toHaveClass(/open/);
+        await expect(page.locator('#web-sha-disclosure')).not.toHaveClass(/open/);
+
+        await page.locator('[data-jump-seg="workers"]').first().click();
+        await expect(page.locator('[data-ops-seg="workers"]')).toHaveClass(/active/);
+        await page.locator('[data-jump-seg="workers"]').first().click();
+        await expect(page.locator('[data-ops-seg="overview"]')).toHaveClass(/active/);
 
         // 4. 顶部胶囊导航切换与随手记 / 知识笔记 CRUD / Agent 协同
         await page.locator('#web-nav .web-top-pill[data-view="feeds"]').click();
