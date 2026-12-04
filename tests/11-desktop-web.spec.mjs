@@ -46,22 +46,43 @@ test.describe('Desktop Web (1280×800 Chromium) 核心体验验证', () => {
         await page.locator('.web-hero-link[data-toggle-sha]').click();
         await expect(page.locator('#web-content .web-disclosure')).not.toHaveClass(/open/);
 
-        // 4. 顶部胶囊导航切换（知识笔记 / 随手记 / 灵感收藏 / 运维面板）
-        await page.locator('#web-nav .web-top-pill[data-view="notes"]').click();
-        await expect(page).toHaveURL(/#\/notes/);
-        await expect(page.locator('#web-content .web-page-title')).toHaveText('知识笔记');
-
+        // 4. 顶部胶囊导航切换与随手记 / 知识笔记 CRUD / Agent 协同
         await page.locator('#web-nav .web-top-pill[data-view="feeds"]').click();
         await expect(page).toHaveURL(/#\/feeds/);
         await expect(page.locator('#web-content .web-page-title')).toHaveText('随手记');
+        const feedText = `Web工作台随手记_${Date.now()}`;
+        await page.locator('#web-feed-input').fill(feedText);
+        await Promise.all([
+            page.waitForResponse((r) => (r.url().includes('/api/sync/batch') || r.url().includes('/api/feeds')) && r.ok()),
+            page.locator('#web-feed-submit').click(),
+        ]);
+        await expect(page.locator('#web-content .web-feed-body', { hasText: feedText })).toBeVisible();
+
+        await page.locator('#web-nav .web-top-pill[data-view="notes"]').click();
+        await expect(page).toHaveURL(/#\/notes/);
+        await expect(page.locator('#web-content .web-page-title')).toHaveText('知识笔记');
+        await page.locator('#web-note-new').click();
+        await page.locator('#web-note-title').fill('Web工作台笔记');
+        await page.locator('#web-note-content').fill('Corbel 极简工作台测试 WEB_SEARCH_KEY');
+        await Promise.all([
+            page.waitForResponse((r) => (r.url().includes('/api/notes') || r.url().includes('/api/sync/batch')) && r.ok()),
+            page.locator('#web-note-save').click(),
+        ]);
+        await expect(page.locator('#web-content .web-note-nav-title', { hasText: 'Web工作台笔记' })).toBeVisible();
+
+        await page.locator('#web-nav .web-top-pill[data-view="agent"]').click();
+        await expect(page).toHaveURL(/#\/agent/);
+        await expect(page.locator('#web-content .web-page-title')).toHaveText('Agent 协同');
 
         await page.locator('#web-nav .web-top-pill[data-view="ops"]').click();
         await expect(page).toHaveURL(/#\/ops/);
         await expect(page.locator('#web-content .web-page-title')).toHaveText('运维工作台');
 
-        // 5. 快捷键 Ctrl+K 呼出快速指令面板，Escape 关闭
+        // 5. 快捷键 Ctrl+K 呼出快速指令面板并真实检索笔记内容
         await page.keyboard.press('Control+k');
         await expect(page.locator('#web-cmd-backdrop')).toHaveClass(/open/);
+        await page.locator('#web-cmd-input').fill('WEB_SEARCH_KEY');
+        await expect(page.locator('.web-cmd-item', { hasText: 'Web工作台笔记' })).toBeVisible();
         await page.keyboard.press('Escape');
         await expect(page.locator('#web-cmd-backdrop')).not.toHaveClass(/open/);
 
