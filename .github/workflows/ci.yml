@@ -16,13 +16,13 @@ jobs:
     timeout-minutes: 15
     steps:
       - name: Checkout chillin-test
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
         with:
           fetch-depth: 0
           path: chillin-test
 
       - name: Checkout chillin (reference repo for L2 & browser E2E)
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
         with:
           repository: 2089700996jy-del/chillin
           ref: main
@@ -30,7 +30,7 @@ jobs:
           fetch-depth: 1
           path: chillin
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v7
         with:
           node-version: '22'
 
@@ -95,7 +95,7 @@ jobs:
 
       - name: Upload Playwright debug report on failure
         if: failure()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: chillin-test-ci-debug
           retention-days: 3
