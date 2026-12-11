@@ -6,9 +6,9 @@ import { CHILLIN_ROOT } from '../../src/env/ports.mjs';
 import { openMigratedLocalD1 } from '../../src/support/local-d1.mjs';
 import { startL2FakeExternals } from '../../src/support/l2-harness.mjs';
 
-const remindersUrl = pathToFileURL(path.join(CHILLIN_ROOT, 'workers/src/bot-reminders.js')).href;
-const clawUrl = pathToFileURL(path.join(CHILLIN_ROOT, 'workers/src/bot-claw.js')).href;
-const maintenanceUrl = pathToFileURL(path.join(CHILLIN_ROOT, 'workers/src/maintenance.js')).href;
+const remindersUrl = pathToFileURL(path.join(CHILLIN_ROOT, 'workers/src/bot/bot-reminders.js')).href;
+const clawUrl = pathToFileURL(path.join(CHILLIN_ROOT, 'workers/src/bot/bot-claw.js')).href;
+const maintenanceUrl = pathToFileURL(path.join(CHILLIN_ROOT, 'workers/src/core/maintenance.js')).href;
 
 test('L2 Reminders 协议仿真：创建、到时触发、追问、完成、取消与重试上限', async () => {
     const fakeExt = await startL2FakeExternals();

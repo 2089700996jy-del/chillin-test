@@ -6,7 +6,7 @@ import { CHILLIN_ROOT } from '../../src/env/ports.mjs';
 import { openMigratedLocalD1 } from '../../src/support/local-d1.mjs';
 import { startL2FakeExternals } from '../../src/support/l2-harness.mjs';
 
-const botClawUrl = pathToFileURL(path.join(CHILLIN_ROOT, 'workers/src/bot-claw.js')).href;
+const botClawUrl = pathToFileURL(path.join(CHILLIN_ROOT, 'workers/src/bot/bot-claw.js')).href;
 
 test('L2 ClawBot 协议仿真：消息去重、连续消息处理、并发互斥、游标推进与回信失败恢复', async () => {
     const fakeExt = await startL2FakeExternals();

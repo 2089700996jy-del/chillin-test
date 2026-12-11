@@ -6,9 +6,9 @@ import { CHILLIN_ROOT } from '../../src/env/ports.mjs';
 import { openMigratedLocalD1 } from '../../src/support/local-d1.mjs';
 import { startL2FakeExternals } from '../../src/support/l2-harness.mjs';
 
-const goalsUrl = pathToFileURL(path.join(CHILLIN_ROOT, 'workers/src/agent-goals.js')).href;
-const approvalsUrl = pathToFileURL(path.join(CHILLIN_ROOT, 'workers/src/agent-approvals.js')).href;
-const schedulerUrl = pathToFileURL(path.join(CHILLIN_ROOT, 'workers/src/agent-scheduler.js')).href;
+const goalsUrl = pathToFileURL(path.join(CHILLIN_ROOT, 'workers/src/agent/agent-goals.js')).href;
+const approvalsUrl = pathToFileURL(path.join(CHILLIN_ROOT, 'workers/src/agent/agent-approvals.js')).href;
+const schedulerUrl = pathToFileURL(path.join(CHILLIN_ROOT, 'workers/src/agent/agent-scheduler.js')).href;
 
 test('L2 Agent Goals 状态机：创建、拆解、审批级联过期、暂停守卫与调度续跑', async () => {
     const fakeExt = await startL2FakeExternals();

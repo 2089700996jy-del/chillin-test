@@ -6,9 +6,9 @@ import { CHILLIN_ROOT } from '../../src/env/ports.mjs';
 import { openMigratedLocalD1 } from '../../src/support/local-d1.mjs';
 import { startL2FakeExternals } from '../../src/support/l2-harness.mjs';
 
-const weatherUrl = pathToFileURL(path.join(CHILLIN_ROOT, 'workers/src/bot-weather.js')).href;
-const clawUrl = pathToFileURL(path.join(CHILLIN_ROOT, 'workers/src/bot-claw.js')).href;
-const maintenanceUrl = pathToFileURL(path.join(CHILLIN_ROOT, 'workers/src/maintenance.js')).href;
+const weatherUrl = pathToFileURL(path.join(CHILLIN_ROOT, 'workers/src/bot/bot-weather.js')).href;
+const clawUrl = pathToFileURL(path.join(CHILLIN_ROOT, 'workers/src/bot/bot-claw.js')).href;
+const maintenanceUrl = pathToFileURL(path.join(CHILLIN_ROOT, 'workers/src/core/maintenance.js')).href;
 
 test('L2 Weather 智能晨报：舒适静默、极端天气触发、同日幂等与上游 500 降级', async () => {
     const fakeExt = await startL2FakeExternals();
