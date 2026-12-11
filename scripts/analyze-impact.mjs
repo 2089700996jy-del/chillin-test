@@ -39,7 +39,7 @@ export function isSafeGitRef(ref) {
 }
 
 function parseArgs(argv) {
-    const out = { base: 'HEAD~1', head: 'HEAD', baseExplicit: false, requireBase: false, workingTree: false, files: null, json: false };
+    const out = { base: 'HEAD~1', head: 'HEAD', baseExplicit: false, requireBase: false, workingTree: false, files: null, json: false, noWrite: false };
     for (let i = 0; i < argv.length; i++) {
         const a = argv[i];
         if (a === '--base' && argv[i + 1]) {
@@ -55,6 +55,8 @@ function parseArgs(argv) {
             out.files = argv[++i].split(',').map((s) => s.trim()).filter(Boolean);
         } else if (a === '--json') {
             out.json = true;
+        } else if (a === '--no-write') {
+            out.noWrite = true;
         }
     }
     return out;
@@ -464,9 +466,11 @@ function main() {
         reverseGraph,
     });
 
-    fs.mkdirSync(TMP_DIR, { recursive: true });
-    fs.writeFileSync(path.join(TMP_DIR, 'impact-report.json'), JSON.stringify(report, null, 2), 'utf8');
-    writeGithubOutputs(report);
+    if (!args.noWrite) {
+        fs.mkdirSync(TMP_DIR, { recursive: true });
+        fs.writeFileSync(path.join(TMP_DIR, 'impact-report.json'), JSON.stringify(report, null, 2), 'utf8');
+        writeGithubOutputs(report);
+    }
 
     if (args.json) {
         console.log(JSON.stringify(report, null, 2));

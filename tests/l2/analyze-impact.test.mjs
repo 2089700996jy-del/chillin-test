@@ -9,7 +9,7 @@ import { parseNameStatus, evaluateImpact } from '../../scripts/analyze-impact.mj
 const scriptPath = path.join(TEST_ROOT, 'scripts/analyze-impact.mjs');
 
 function runAnalyzer(args) {
-    const out = execFileSync(process.execPath, [scriptPath, ...args, '--json'], {
+    const out = execFileSync(process.execPath, [scriptPath, ...args, '--json', '--no-write'], {
         cwd: TEST_ROOT,
         encoding: 'utf8',
     });
