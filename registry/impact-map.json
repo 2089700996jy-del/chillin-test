@@ -17,7 +17,7 @@
       "reason": "网关路由、触发器或 CSP/Trusted Types 安全头变更"
     },
     {
-      "pattern": "^(workers/src/(core/)?auth\\.js|public/js/auth\\.js)$",
+      "pattern": "^(workers/src/(core/)?auth\\.js|public/js/auth\\.js|public/js/account-security\\.js|public/css/account-security\\.css)$",
       "domain": "auth",
       "recommendedTier": "core",
       "suites": ["tests/01-golden-flows.spec.mjs", "tests/04-chaos-bug-hunter.spec.mjs", "tests/08-rag-and-isolation.spec.mjs", "tests/12-auth-and-cron.spec.mjs"]
@@ -29,7 +29,7 @@
       "suites": ["tests/02-pwa-offline-sync.spec.mjs", "tests/09-reader-sync.spec.mjs", "tests/01-golden-flows.spec.mjs", "tests/11-desktop-web.spec.mjs"]
     },
     {
-      "pattern": "^(workers/src/(garden/)?garden-resources\\.js|workers/src/(garden/)?garden-media\\.js|public/js/notes\\.js|public/js/feeds\\.js|public/js/upload\\.js|public/js/prompts\\.js|public/js/wikilinks\\.js|public/js/weeklies\\.js)$",
+      "pattern": "^(workers/src/(garden/)?garden-resources\\.js|workers/src/(garden/)?garden-media\\.js|public/js/notes\\.js|public/js/feeds\\.js|public/js/upload\\.js|public/js/prompts\\.js|public/css/prompts\\.css|public/js/wikilinks\\.js|public/js/weeklies\\.js)$",
       "domain": "garden",
       "recommendedTier": "core",
       "suites": ["tests/01-golden-flows.spec.mjs", "tests/02-pwa-offline-sync.spec.mjs", "tests/08-rag-and-isolation.spec.mjs", "tests/05-audit-migrated.spec.mjs", "tests/11-desktop-web.spec.mjs"]
