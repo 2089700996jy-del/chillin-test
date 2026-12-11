@@ -163,49 +163,70 @@ jobs:
           EVENT_NAME: ${{ github.event_name }}
           INPUT_TIER: ${{ steps.validate_inputs.outputs.input_tier }}
           IMPACT_TIER: ${{ steps.impact.outputs.tier }}
+          IMPACT_MODE: ${{ steps.impact.outputs.execution_mode }}
+          IMPACT_L2: ${{ steps.impact.outputs.l2_suites }}
+          IMPACT_E2E: ${{ steps.impact.outputs.e2e_specs }}
           MISSING_DISPATCH_BEFORE: ${{ steps.validate_inputs.outputs.missing_dispatch_before }}
         run: |
           if [ "$EVENT_NAME" = "schedule" ]; then
             TIER="full"
-          elif [ "$EVENT_NAME" = "workflow_dispatch" ]; then
-            if [ "$INPUT_TIER" != "auto" ]; then
-              TIER="$INPUT_TIER"
-            else
-              TIER="${IMPACT_TIER:-core}"
-            fi
-          elif [ "$EVENT_NAME" = "repository_dispatch" ]; then
-            if [ "$MISSING_DISPATCH_BEFORE" = "true" ]; then
-              TIER="full"
-            else
-              TIER="${IMPACT_TIER:-full}"
-            fi
+            MODE="full"
+          elif [ "$EVENT_NAME" = "workflow_dispatch" ] && [ "$INPUT_TIER" != "auto" ]; then
+            TIER="$INPUT_TIER"
+            MODE="$INPUT_TIER"
+          elif [ "$EVENT_NAME" = "repository_dispatch" ] && [ "$MISSING_DISPATCH_BEFORE" = "true" ]; then
+            TIER="full"
+            MODE="full"
           else
-            TIER="${IMPACT_TIER:-core}"
+            TIER="${IMPACT_TIER:-full}"
+            MODE="${IMPACT_MODE:-full}"
           fi
-          echo "tier=$TIER" >> "$GITHUB_OUTPUT"
-          echo "Selected QA tier: $TIER (impact=$IMPACT_TIER, event=$EVENT_NAME, missing_dispatch_before=$MISSING_DISPATCH_BEFORE)"
+          {
+            echo "tier=$TIER"
+            echo "mode=$MODE"
+            echo "l2_suites=$IMPACT_L2"
+            echo "e2e_specs=$IMPACT_E2E"
+          } >> "$GITHUB_OUTPUT"
+          echo "Selected QA plan: mode=$MODE tier=$TIER (impact_mode=$IMPACT_MODE, impact_tier=$IMPACT_TIER, event=$EVENT_NAME)"
+          if [ "$MODE" = "targeted" ]; then
+            echo "  L2 suites: ${IMPACT_L2:-<none>}"
+            echo "  E2E specs: ${IMPACT_E2E:-<none>}"
+          fi
 
       - name: Run L2 integration tests
         id: l2_tests
-        if: steps.resolve_tier.outputs.tier == 'core' || steps.resolve_tier.outputs.tier == 'full'
+        if: >-
+          steps.resolve_tier.outputs.mode == 'full' ||
+          steps.resolve_tier.outputs.mode == 'core' ||
+          (steps.resolve_tier.outputs.mode == 'targeted' && steps.resolve_tier.outputs.l2_suites != '')
         working-directory: chillin-test
         env:
           CHILLIN_ROOT: ${{ github.workspace }}/chillin
-          QA_TIER: ${{ steps.resolve_tier.outputs.tier }}
-        run: npm run test:l2
+          QA_TIER: ${{ steps.resolve_tier.outputs.mode }}
+          L2_SUITES: ${{ steps.resolve_tier.outputs.l2_suites }}
+        run: |
+          if [ "$QA_TIER" = "targeted" ] && [ -n "$L2_SUITES" ]; then
+            node --test $L2_SUITES
+          else
+            npm run test:l2
+          fi
 
       - name: Run Playwright E2E suite
         id: e2e_tests
+        if: steps.resolve_tier.outputs.mode != 'skip'
         working-directory: chillin-test
         env:
           CHILLIN_ROOT: ${{ github.workspace }}/chillin
-          QA_TIER: ${{ steps.resolve_tier.outputs.tier }}
+          QA_TIER: ${{ steps.resolve_tier.outputs.mode }}
+          E2E_SPECS: ${{ steps.resolve_tier.outputs.e2e_specs }}
         run: |
-          TIER="${{ steps.resolve_tier.outputs.tier }}"
-          if [ "$TIER" = "smoke" ]; then
+          MODE="${{ steps.resolve_tier.outputs.mode }}"
+          if [ "$MODE" = "smoke" ]; then
             npm run test:smoke
-          elif [ "$TIER" = "core" ]; then
+          elif [ "$MODE" = "core" ]; then
             npm run test:core
+          elif [ "$MODE" = "targeted" ] && [ -n "$E2E_SPECS" ]; then
+            npx playwright test $E2E_SPECS
           else
             npm test
           fi
@@ -238,7 +259,7 @@ jobs:
           QA_EVENT_TYPE: qa.completed
           CHILLIN_SHA: ${{ steps.chillin_checkout.outputs.actual_sha || github.event.client_payload.sha }}
           STARTED_AT: ${{ steps.chillin_checkout.outputs.started_at }}
-          QA_TIER: ${{ steps.resolve_tier.outputs.tier || 'unknown' }}
+          QA_TIER: ${{ steps.resolve_tier.outputs.mode || steps.resolve_tier.outputs.tier || 'unknown' }}
           L1_OUTCOME: ${{ steps.l1_gate.outcome }}
           L2_OUTCOME: ${{ steps.l2_tests.outcome }}
           E2E_OUTCOME: ${{ steps.e2e_tests.outcome }}
@@ -258,7 +279,7 @@ jobs:
       - name: Publish QA & Ops summary to GitHub Step Summary
         if: always()
         env:
-          QA_TIER: ${{ steps.resolve_tier.outputs.tier || 'unknown' }}
+          QA_TIER: ${{ steps.resolve_tier.outputs.mode || steps.resolve_tier.outputs.tier || 'unknown' }}
           L1_OUTCOME: ${{ steps.l1_gate.outcome || 'skipped' }}
           L2_OUTCOME: ${{ steps.l2_tests.outcome || 'skipped' }}
           E2E_OUTCOME: ${{ steps.e2e_tests.outcome || 'skipped' }}
@@ -276,7 +297,7 @@ jobs:
             const job = process.env.JOB_STATUS;
             const qaConclusion = job === "cancelled"
               ? "cancelled"
-              : (l1 === "failure" || l2 === "failure" || e2e === "failure" ? "failure" : (l1 === "success" && e2e === "success" ? "success" : job));
+              : (l1 === "failure" || l2 === "failure" || e2e === "failure" ? "failure" : (l1 === "success" && (e2e === "success" || e2e === "skipped") ? "success" : job));
             const lines = [
               "## Chillin QA & Ops 联调状态",
               "",

@@ -101,7 +101,12 @@ class BugReporter {
             if (fs.existsSync(impactPath)) {
                 const impact = JSON.parse(fs.readFileSync(impactPath, 'utf8'));
                 const unmapped = impact.gaps?.unmappedProductionFiles || [];
-                lines.push(`**影响分析**: SHA \`${impact.chillinSha}\` | 推荐 \`${impact.recommendedTier}\` | 命中域: ${(impact.matchedDomains || []).join(', ') || '无'}${unmapped.length ? ` | 未映射文件: \`${unmapped.join('`, `')}\`` : ''}`);
+                const mode = impact.executionPlan?.mode || impact.recommendedTier;
+                lines.push(`**影响分析**: SHA \`${impact.chillinSha}\` | 模式 \`${mode}\` | 命中域: ${(impact.matchedDomains || []).join(', ') || '无'}${unmapped.length ? ` | 未映射文件: \`${unmapped.join('`, `')}\`` : ''}`);
+                const traces = impact.dependencyTraces || [];
+                if (traces.length) {
+                    lines.push(`**ESM 依赖扩散 (${traces.length})**: ${traces.slice(0, 6).map((t) => `\`${t.chain.join(' -> ')}\``).join('；')}${traces.length > 6 ? ' …' : ''}`);
+                }
             }
         } catch { /* ignore metadata read errors */ }
 

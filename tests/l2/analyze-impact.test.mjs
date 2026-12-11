@@ -213,3 +213,43 @@ test('select-ci-specs 对基线缺失保守回退 core，支持新增/重命名 
     assert.ok(infraPlan.specs.includes('tests/02-pwa-offline-sync.spec.mjs'));
     assert.ok(infraPlan.specs.includes('tests/13-harness-monitoring.spec.mjs'));
 });
+
+test('analyze-impact ESM 反向依赖扩散与三档精准执行计划（skip / targeted / full）', () => {
+    // 1. 纯文档/规约改动 -> skip（零浏览器耗时）
+    const docsOnly = runAnalyzer(['--files', 'AGENTS.md,.agents/rules/architecture.md,README.md']);
+    assert.equal(docsOnly.executionPlan.mode, 'skip');
+    assert.deepEqual(docsOnly.executionPlan.l2Tests, []);
+    assert.deepEqual(docsOnly.executionPlan.e2eSpecs, []);
+
+    // 2. 改动底层被引用模块（reader-core.js）-> 自动反向扩散到 reader.js，精准命中阅读器与 01 冒烟
+    const readerCore = runAnalyzer(['--files', 'public/js/reader-core.js']);
+    assert.equal(readerCore.executionPlan.mode, 'targeted');
+    assert.ok(readerCore.propagatedFiles.includes('public/js/reader.js'), '应沿 ESM 反向依赖图扩散到 public/js/reader.js');
+    assert.ok(readerCore.executionPlan.e2eSpecs.includes('tests/09-reader-sync.spec.mjs'));
+    assert.ok(readerCore.executionPlan.e2eSpecs.includes('tests/01-golden-flows.spec.mjs'));
+    assert.ok(!readerCore.executionPlan.e2eSpecs.includes('tests/10-backup-restore.spec.mjs'), '不应误跑无关的灾备测试');
+
+    // 3. 改动桌面端视图公共模块（public/web/js/views/shared.js）-> 精准命中 11-desktop-web + 01 冒烟
+    const webShared = runAnalyzer(['--files', 'public/web/js/views/shared.js']);
+    assert.equal(webShared.executionPlan.mode, 'targeted');
+    assert.ok(webShared.propagatedFiles.some((f) => f.startsWith('public/web/js/views/')));
+    assert.ok(webShared.executionPlan.e2eSpecs.includes('tests/11-desktop-web.spec.mjs'));
+    assert.ok(webShared.executionPlan.e2eSpecs.includes('tests/01-golden-flows.spec.mjs'));
+
+    // 4. 改动后端共享设施（workers/src/garden/garden-shared.js）-> 自动扩散到下游 garden-* 模块
+    const gardenShared = runAnalyzer(['--files', 'workers/src/garden/garden-shared.js']);
+    assert.ok(gardenShared.propagatedFiles.includes('workers/src/garden/garden-resources.js'));
+    assert.ok(gardenShared.propagatedFiles.includes('workers/src/garden/garden-sync.js'));
+    assert.ok(gardenShared.matchedDomains.includes('garden'));
+    assert.ok(gardenShared.matchedDomains.includes('sync-pwa'));
+
+    // 5. 改动单独 Bot 天气模块 -> 精准命中 weather + bot-commands 关联的 bot-claw，不误拖入 agent-goals / bot-reminders / reader / backup
+    const weatherOnly = runAnalyzer(['--files', 'workers/src/bot/bot-weather.js']);
+    assert.equal(weatherOnly.executionPlan.mode, 'targeted');
+    assert.ok(weatherOnly.executionPlan.l2Tests.includes('tests/l2/bot-weather.test.mjs'));
+    assert.ok(!weatherOnly.executionPlan.l2Tests.includes('tests/l2/agent-goals.test.mjs'), '不应通过 maintenance 枢纽误拖入 agent-goals');
+    assert.ok(!weatherOnly.executionPlan.l2Tests.includes('tests/l2/bot-reminders.test.mjs'), '不应通过 maintenance 枢纽误拖入 bot-reminders');
+    assert.ok(weatherOnly.executionPlan.e2eSpecs.includes('tests/01-golden-flows.spec.mjs'));
+    assert.ok(!weatherOnly.executionPlan.e2eSpecs.includes('tests/09-reader-sync.spec.mjs'));
+    assert.ok(!weatherOnly.executionPlan.e2eSpecs.includes('tests/11-desktop-web.spec.mjs'));
+});
